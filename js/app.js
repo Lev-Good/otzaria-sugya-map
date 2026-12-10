@@ -28,8 +28,10 @@
   let searchMatchIds = [];
   let searchMatchIndex = -1;
 
-  // מצב חיבור חץ נוסף מתיבה לתיבה קיימת (מ-2 תיבות לתיבה אחת)
+  // מצב חיבור/מיזוג מ-2 תיבות לתיבה אחת ('new' = צור תיבה משותפת חדשה, 'existing' = חבר לתיבה קיימת)
   let connectFromId = null;
+  let connectMode = 'new';
+  let pendingMergeSecondParentId = null;
 
   // שמירת זום לפני הדפסה/PDF
   let savedZoomBeforePrint = null;
@@ -597,7 +599,7 @@
           if (!connectFromId || connectFromId === node.id) return;
           e.preventDefault();
           e.stopPropagation();
-          addExtraLink(connectFromId, node.id);
+          handleConnectTargetClick(node.id);
         }, true);
       }
     }
@@ -915,6 +917,15 @@
         parent.collapsed = false;
         parent.children.push(newNode);
       }
+    }
+    if (pendingMergeSecondParentId) {
+      if (!Array.isArray(chart.extraLinks)) chart.extraLinks = [];
+      chart.extraLinks.push({
+        id: Data.generateId('lnk'),
+        fromId: pendingMergeSecondParentId,
+        toId: newNode.id
+      });
+      pendingMergeSecondParentId = null;
     }
     chart.updatedAt = Date.now();
     closeStepPicker();
@@ -1401,16 +1412,29 @@
     });
   }
 
+  function updateConnectBannerUi() {
+    const newBtn = document.getElementById('connectModeNewBtn');
+    const exBtn = document.getElementById('connectModeExistingBtn');
+    const txt = document.getElementById('connectModeText');
+    if (newBtn) newBtn.classList.toggle('active', connectMode === 'new');
+    if (exBtn) exBtn.classList.toggle('active', connectMode === 'existing');
+    if (!txt || !connectFromId) return;
+    const node = Data.findNodeById(getActiveChart().nodes, connectFromId);
+    const label = node ? ((node.subtitle && node.subtitle.trim()) || Data.getStepMeta(node.type).label) : '';
+    txt.textContent = connectMode === 'new'
+      ? 'בחר תיבה שנייה כדי למזג יחד עם "' + label + '" לתיבה חדשה משותפת'
+      : 'בחר תיבה קיימת לחיבור מתוך "' + label + '"';
+  }
+
   function startConnectMode(nodeId) {
     const chart = getActiveChart();
     const node = Data.findNodeById(chart.nodes, nodeId);
     if (!node) return;
     connectFromId = nodeId;
-    const meta = Data.getStepMeta(node.type);
-    const label = (node.subtitle && node.subtitle.trim()) || meta.label;
+    connectMode = 'new';
+    pendingMergeSecondParentId = null;
+    updateConnectBannerUi();
     const banner = document.getElementById('connectModeBanner');
-    const txt = document.getElementById('connectModeText');
-    if (txt) txt.textContent = 'בחר את התיבה שאליה תרצה לחבר חץ מתוך "' + label + '"';
     if (banner) banner.classList.remove('hidden');
     renderTree();
   }
@@ -1418,9 +1442,34 @@
   function cancelConnectMode() {
     if (!connectFromId) return;
     connectFromId = null;
+    pendingMergeSecondParentId = null;
     const banner = document.getElementById('connectModeBanner');
     if (banner) banner.classList.add('hidden');
     renderTree();
+  }
+
+  function handleConnectTargetClick(targetNodeId) {
+    const firstId = connectFromId;
+    if (!firstId || !targetNodeId || firstId === targetNodeId) {
+      cancelConnectMode();
+      return;
+    }
+    if (connectMode === 'existing') {
+      addExtraLink(firstId, targetNodeId);
+      return;
+    }
+    // מצב 'new': מיזוג 2 תיבות לתיבה חדשה משותפת
+    connectFromId = null;
+    const banner = document.getElementById('connectModeBanner');
+    if (banner) banner.classList.add('hidden');
+    pendingMergeSecondParentId = targetNodeId;
+    renderTree();
+    openStepPicker({
+      mode: 'add',
+      parentId: firstId,
+      title: 'בחר סוג שלב לתיבה המשותפת',
+      subtitle: 'התיבה החדשה תחובר בקווי זרימה לשתי התיבות שבחרת'
+    });
   }
 
   function addExtraLink(fromId, toId) {
@@ -1486,13 +1535,19 @@
       const x2 = (tr.left + tr.width / 2 - wrapRect.left) / scale;
       const y2 = (tr.top - wrapRect.top) / scale;
 
-      const dy = Math.max(36, Math.abs(y2 - y1) * 0.45);
-      const d = 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + (y1 + dy) + ', ' + x2 + ' ' + (y2 - dy) + ', ' + x2 + ' ' + (y2 - 6);
+      // קו זרימה אורתוגונלי נקי (זהה לסגנון קווי העץ) העובר ברווח שבין השורות
+      const channelY = y2 > y1 + 24
+        ? (y2 - 14)
+        : (Math.max(y1, y2) + 22);
+      const d = 'M ' + x1 + ' ' + y1 +
+        ' L ' + x1 + ' ' + channelY +
+        ' L ' + x2 + ' ' + channelY +
+        ' L ' + x2 + ' ' + (y2 - 5);
 
       const g = document.createElementNS(svgNS, 'g');
       g.setAttribute('class', 'merge-link-group');
       const title = document.createElementNS(svgNS, 'title');
-      title.textContent = 'לחץ להסרת החיבור';
+      title.textContent = 'חיבור משותף — לחץ להסרת החיבור';
       g.appendChild(title);
 
       const hit = document.createElementNS(svgNS, 'path');
@@ -1505,7 +1560,7 @@
 
       const arrow = document.createElementNS(svgNS, 'polygon');
       arrow.setAttribute('class', 'merge-link-arrow');
-      arrow.setAttribute('points', (x2 - 5) + ',' + (y2 - 8) + ' ' + (x2 + 5) + ',' + (y2 - 8) + ' ' + x2 + ',' + y2);
+      arrow.setAttribute('points', (x2 - 4.5) + ',' + (y2 - 7) + ' ' + (x2 + 4.5) + ',' + (y2 - 7) + ' ' + x2 + ',' + y2);
 
       g.appendChild(hit);
       g.appendChild(path);
@@ -2165,7 +2220,21 @@
     if (searchNextBtn) searchNextBtn.addEventListener('click', function () { navigateTreeSearch(1); });
     if (searchClearBtn) searchClearBtn.addEventListener('click', clearTreeSearch);
 
-    // ביטול מצב חיבור תיבות
+    // מצב חיבור/מיזוג תיבות
+    const connectModeNewBtn = document.getElementById('connectModeNewBtn');
+    const connectModeExistingBtn = document.getElementById('connectModeExistingBtn');
+    if (connectModeNewBtn) {
+      connectModeNewBtn.addEventListener('click', function () {
+        connectMode = 'new';
+        updateConnectBannerUi();
+      });
+    }
+    if (connectModeExistingBtn) {
+      connectModeExistingBtn.addEventListener('click', function () {
+        connectMode = 'existing';
+        updateConnectBannerUi();
+      });
+    }
     const cancelConnectBtn = document.getElementById('cancelConnectBtn');
     if (cancelConnectBtn) {
       cancelConnectBtn.addEventListener('click', cancelConnectMode);

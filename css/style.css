@@ -756,14 +756,14 @@ button, input, textarea, select {
 
 .merge-link-path {
   fill: none;
-  stroke: var(--color-primary);
-  stroke-width: 2.2;
-  stroke-dasharray: 6 4;
+  stroke: var(--color-connector);
+  stroke-width: 2;
+  stroke-linejoin: round;
   transition: stroke 0.15s, stroke-width 0.15s;
 }
 
 .merge-link-arrow {
-  fill: var(--color-primary);
+  fill: var(--color-connector);
   transition: fill 0.15s;
 }
 
@@ -774,6 +774,29 @@ button, input, textarea, select {
 
 .merge-link-group:hover .merge-link-arrow {
   fill: var(--color-error);
+}
+
+.connect-mode-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.connect-mode-pill {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-on-primary);
+  background: transparent;
+  color: var(--color-on-primary);
+  font-family: var(--font-ui);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.connect-mode-pill.active {
+  background: var(--color-on-primary);
+  color: var(--color-primary);
 }
 
 /* סרגל מצב חיבור תיבות */
