@@ -1414,16 +1414,22 @@
 
   function updateConnectBannerUi() {
     const newBtn = document.getElementById('connectModeNewBtn');
+    const combBtn = document.getElementById('connectModeCombineBtn');
     const exBtn = document.getElementById('connectModeExistingBtn');
     const txt = document.getElementById('connectModeText');
     if (newBtn) newBtn.classList.toggle('active', connectMode === 'new');
+    if (combBtn) combBtn.classList.toggle('active', connectMode === 'combine');
     if (exBtn) exBtn.classList.toggle('active', connectMode === 'existing');
     if (!txt || !connectFromId) return;
     const node = Data.findNodeById(getActiveChart().nodes, connectFromId);
     const label = node ? ((node.subtitle && node.subtitle.trim()) || Data.getStepMeta(node.type).label) : '';
-    txt.textContent = connectMode === 'new'
-      ? 'בחר תיבה שנייה כדי למזג יחד עם "' + label + '" לתיבה חדשה משותפת'
-      : 'בחר תיבה קיימת לחיבור מתוך "' + label + '"';
+    if (connectMode === 'combine') {
+      txt.textContent = 'בחר תיבה שנייה לאיחוד חכם לתוך "' + label + '" (התוכן והענפים יתאחדו לתיבה אחת)';
+    } else if (connectMode === 'existing') {
+      txt.textContent = 'בחר תיבה קיימת לחיבור מתוך "' + label + '"';
+    } else {
+      txt.textContent = 'בחר תיבה שנייה כדי להוציא ממנה ומ-"' + label + '" תיבה חדשה משותפת';
+    }
   }
 
   function startConnectMode(nodeId) {
@@ -1448,6 +1454,95 @@
     renderTree();
   }
 
+  function isDescendantOf(parentNode, candidateId) {
+    if (!parentNode || !Array.isArray(parentNode.children)) return false;
+    for (let i = 0; i < parentNode.children.length; i++) {
+      const ch = parentNode.children[i];
+      if (ch.id === candidateId || isDescendantOf(ch, candidateId)) return true;
+    }
+    return false;
+  }
+
+  function combineTwoNodesSmartly(firstId, secondId) {
+    const chart = getActiveChart();
+    let keepNode = Data.findNodeById(chart.nodes, firstId);
+    let dropNode = Data.findNodeById(chart.nodes, secondId);
+    if (!keepNode || !dropNode || keepNode.id === dropNode.id) return;
+
+    // אם התיבה הראשונה היא צאצא של השנייה, נמזג אל העליונה כדי לא לאבד את הענף
+    if (isDescendantOf(dropNode, keepNode.id)) {
+      const tmp = keepNode;
+      keepNode = dropNode;
+      dropNode = tmp;
+    }
+
+    pushUndoSnapshot();
+
+    // מיזוג כותרת משנה חכם (ללא כפילויות)
+    const subA = (keepNode.subtitle || '').trim();
+    const subB = (dropNode.subtitle || '').trim();
+    if (subA && subB && subA !== subB) {
+      keepNode.subtitle = subA + ' · ' + subB;
+    } else if (!subA && subB) {
+      keepNode.subtitle = subB;
+    }
+
+    // מיזוג תוכן חכם (ללא כפילויות)
+    const txtA = (keepNode.text || '').trim();
+    const txtB = (dropNode.text || '').trim();
+    if (txtA && txtB && txtA !== txtB) {
+      const sep = (txtA.length > 60 || txtB.length > 60 || txtA.indexOf('\n') !== -1 || txtB.indexOf('\n') !== -1)
+        ? '\n───\n'
+        : '\n';
+      keepNode.text = txtA + sep + txtB;
+    } else if (!txtA && txtB) {
+      keepNode.text = txtB;
+    }
+
+    // שימור מקור מקושר אם קיים רק בשנייה
+    if (!keepNode.source && dropNode.source) {
+      keepNode.source = Data.deepClone(dropNode.source);
+    }
+
+    // העברת כל ילדי התיבה הממוזגת אל התיבה המאוחדת (ללא איבוד ענפים)
+    const movedChildren = Array.isArray(dropNode.children) ? Data.deepClone(dropNode.children) : [];
+    const dropId = dropNode.id;
+
+    // מחיקת התיבה השנייה מהעץ והוספת ילדיה לתיבה המאוחדת
+    Data.deleteNodeById(chart.nodes, dropId);
+    if (!Array.isArray(keepNode.children)) keepNode.children = [];
+    movedChildren.forEach(function (ch) {
+      if (ch.id !== keepNode.id) keepNode.children.push(ch);
+    });
+    if (movedChildren.length > 0) keepNode.collapsed = false;
+
+    // עדכון קישורים נוספים שהצביעו אל התיבה שאוחדה
+    if (Array.isArray(chart.extraLinks)) {
+      const seen = {};
+      chart.extraLinks = chart.extraLinks
+        .map(function (l) {
+          return {
+            id: l.id,
+            fromId: l.fromId === dropId ? keepNode.id : l.fromId,
+            toId: l.toId === dropId ? keepNode.id : l.toId
+          };
+        })
+        .filter(function (l) {
+          if (l.fromId === l.toId) return false;
+          const k = l.fromId + '->' + l.toId;
+          if (seen[k]) return false;
+          seen[k] = true;
+          return true;
+        });
+      pruneOrphanExtraLinks(chart);
+    }
+
+    chart.updatedAt = Date.now();
+    persistWorkspaceNow();
+    renderAll(keepNode.id);
+    Bridge.notifySuccess('שתי התיבות אוחדו בהצלחה לתיבה אחת (ניתן לבטל עם Ctrl+Z)');
+  }
+
   function handleConnectTargetClick(targetNodeId) {
     const firstId = connectFromId;
     if (!firstId || !targetNodeId || firstId === targetNodeId) {
@@ -1458,7 +1553,14 @@
       addExtraLink(firstId, targetNodeId);
       return;
     }
-    // מצב 'new': מיזוג 2 תיבות לתיבה חדשה משותפת
+    if (connectMode === 'combine') {
+      connectFromId = null;
+      const banner = document.getElementById('connectModeBanner');
+      if (banner) banner.classList.add('hidden');
+      combineTwoNodesSmartly(firstId, targetNodeId);
+      return;
+    }
+    // מצב 'new': הוצאת תיבה חדשה משותפת מ-2 תיבות
     connectFromId = null;
     const banner = document.getElementById('connectModeBanner');
     if (banner) banner.classList.add('hidden');
@@ -2222,10 +2324,17 @@
 
     // מצב חיבור/מיזוג תיבות
     const connectModeNewBtn = document.getElementById('connectModeNewBtn');
+    const connectModeCombineBtn = document.getElementById('connectModeCombineBtn');
     const connectModeExistingBtn = document.getElementById('connectModeExistingBtn');
     if (connectModeNewBtn) {
       connectModeNewBtn.addEventListener('click', function () {
         connectMode = 'new';
+        updateConnectBannerUi();
+      });
+    }
+    if (connectModeCombineBtn) {
+      connectModeCombineBtn.addEventListener('click', function () {
+        connectMode = 'combine';
         updateConnectBannerUi();
       });
     }
