@@ -107,6 +107,15 @@
             </svg>
           </button>
           <div id="moreMenuPopover" class="popover-menu" role="menu">
+            <button id="menuExportText" class="popover-item" type="button" role="menuitem">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path stroke-linecap="round" stroke-linejoin="round" d="M14 2v6h6M8 13h8M8 17h6M8 9h2"/></svg>
+              <span>ייצוא לטקסט מסודר (TXT)</span>
+            </button>
+            <button id="menuCopyText" class="popover-item" type="button" role="menuitem">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              <span>העתק כטקסט מסודר ללוח</span>
+            </button>
+            <div class="popover-sep"></div>
             <button id="menuExportJson" class="popover-item" type="button" role="menuitem">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
               <span>ייצוא גיבוי סוגיה (JSON)</span>
@@ -348,10 +357,10 @@
 
           <div class="settings-row">
             <div>
-              <div class="settings-row-title">מספור תיבות אוטומטי (1, 2, 3...)</div>
-              <div class="settings-row-subtitle">מוסיף מספר לכל תיבה לבניית מפתחות נושאים וחיפוש לפי מספר</div>
+              <div class="settings-row-title">מספור תיבות (אוטומטי וידני)</div>
+              <div class="settings-row-subtitle">מוסיף מספר לכל תיבה — לחיצה על המספר מאפשרת מספור ידני חופשי (למשל 1א, ב׳)</div>
             </div>
-            <button id="switchShowNodeNumbers" class="switch" type="button" role="switch" aria-checked="false" aria-label="מספור תיבות אוטומטי"></button>
+            <button id="switchShowNodeNumbers" class="switch" type="button" role="switch" aria-checked="false" aria-label="מספור תיבות אוטומטי וידני"></button>
           </div>
         </div>
       </section>
@@ -374,6 +383,14 @@
               <button id="settingsPrintBtn" class="btn-secondary" type="button">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"/></svg>
                 <span>הדפסה</span>
+              </button>
+              <button id="settingsExportTextBtn" class="btn-secondary" type="button" title="ייצוא מבנה התרשים לקובץ טקסט מסודר עם הזחות">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path stroke-linecap="round" stroke-linejoin="round" d="M14 2v6h6M8 13h8M8 17h6"/></svg>
+                <span>ייצוא לטקסט (TXT)</span>
+              </button>
+              <button id="settingsCopyTextBtn" class="btn-secondary" type="button" title="העתקת הטקסט המסודר ללוח להדבקה בוורד או בכל מקום">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                <span>העתק טקסט מסודר</span>
               </button>
             </div>
           </div>

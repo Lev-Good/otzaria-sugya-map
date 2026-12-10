@@ -379,11 +379,65 @@
     const header = document.createElement('div');
     header.className = 'card-header';
 
-    if (workspace.settings.showNodeNumbers && currentNodeNumbers[node.id]) {
-      const numBadge = document.createElement('span');
-      numBadge.className = 'node-number-badge';
-      numBadge.title = 'מספר תיבה ' + currentNodeNumbers[node.id];
-      numBadge.textContent = String(currentNodeNumbers[node.id]);
+    const manualNum = (node.manualNumber || '').trim();
+    const autoNum = currentNodeNumbers[node.id] ? String(currentNodeNumbers[node.id]) : '';
+    if (workspace.settings.showNodeNumbers || manualNum) {
+      const displayNum = manualNum || autoNum;
+      const numBadge = document.createElement('button');
+      numBadge.type = 'button';
+      numBadge.className = 'node-number-badge' + (manualNum ? ' is-manual' : '');
+      numBadge.title = manualNum
+        ? 'מספר ידני (' + manualNum + ') — לחץ לשינוי או לניקוי לחזרה למספור אוטומטי'
+        : 'מספר אוטומטי (' + autoNum + ') — לחץ להזנת מספור ידני (למשל 1א, ב׳)';
+      numBadge.textContent = displayNum;
+      numBadge.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'node-number-input';
+        input.value = manualNum || autoNum;
+        input.placeholder = autoNum;
+        input.maxLength = 12;
+        input.setAttribute('aria-label', 'מספר ידני לתיבה');
+
+        let committed = false;
+        function commitManualNumber() {
+          if (committed) return;
+          committed = true;
+          const nextVal = input.value.trim();
+          const prevVal = (node.manualNumber || '').trim();
+          const normalizedNext = (nextVal === '' || nextVal === autoNum) ? '' : nextVal;
+          if (normalizedNext !== prevVal) {
+            pushUndoSnapshot();
+            if (normalizedNext) {
+              node.manualNumber = normalizedNext;
+            } else {
+              delete node.manualNumber;
+            }
+            getActiveChart().updatedAt = Date.now();
+            persistWorkspaceNow();
+          }
+          renderTree();
+        }
+
+        input.addEventListener('keydown', function (ev) {
+          ev.stopPropagation();
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            commitManualNumber();
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            committed = true;
+            renderTree();
+          }
+        });
+        input.addEventListener('blur', commitManualNumber);
+        input.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
+        header.replaceChild(input, numBadge);
+        input.focus();
+        input.select();
+      });
       header.appendChild(numBadge);
     }
 
@@ -1783,9 +1837,11 @@
     if (!Array.isArray(nodes)) return;
     const cleanNum = q.replace(/^#/, '');
     nodes.forEach(function (n) {
-      const numStr = currentNodeNumbers[n.id] ? String(currentNodeNumbers[n.id]) : '';
+      const autoStr = currentNodeNumbers[n.id] ? String(currentNodeNumbers[n.id]) : '';
+      const manualStr = (n.manualNumber || '').trim().toLowerCase();
       const hay = ((n.customLabel || '') + ' ' + (n.subtitle || '') + ' ' + (n.text || '')).toLowerCase();
-      if (hay.indexOf(q) !== -1 || (numStr && cleanNum && numStr === cleanNum)) {
+      const numMatch = cleanNum && ((autoStr && autoStr === cleanNum) || (manualStr && manualStr === cleanNum));
+      if (hay.indexOf(q) !== -1 || numMatch) {
         out.push(n.id);
       }
       if (Array.isArray(n.children) && n.children.length > 0) {
@@ -1941,6 +1997,128 @@
     prepareForPrint(orientation);
     Bridge.printChart(chart.title || 'מבנה הסוגיא', orientation);
     setTimeout(restoreAfterPrint, 600);
+  }
+
+  // --- ייצוא לטקסט מסודר והיררכי לפי מבנה התרשים ---
+  function generateStructuredText(chart) {
+    const numMap = Data.buildNodeNumberMap(chart.nodes);
+    const lines = [];
+    const title = (chart.title || 'מבנה הסוגיא').trim();
+    lines.push('========================================');
+    lines.push(title);
+    lines.push('========================================');
+    lines.push('');
+
+    const extraLinks = Array.isArray(chart.extraLinks) ? chart.extraLinks : [];
+
+    function getNodeDisplayNum(n) {
+      const m = (n.manualNumber || '').trim();
+      if (m) return m;
+      if (workspace.settings.showNodeNumbers && numMap[n.id]) return String(numMap[n.id]);
+      return '';
+    }
+
+    function getNodeTitleLabel(n) {
+      const meta = Data.getStepMeta(n.type);
+      const customLbl = (n.customLabel || '').trim();
+      return customLbl || (meta.num ? (meta.num + '. ' + meta.label) : meta.label);
+    }
+
+    function walk(nodes, prefix) {
+      if (!Array.isArray(nodes)) return;
+      nodes.forEach(function (node, idx) {
+        const isLast = idx === nodes.length - 1;
+        const branch = prefix === '' ? '' : (isLast ? '└── ' : '├── ');
+        const childPrefix = prefix === '' ? '    ' : (prefix + (isLast ? '    ' : '│   '));
+
+        const numTag = getNodeDisplayNum(node);
+        const typeLabel = getNodeTitleLabel(node);
+        const sub = (node.subtitle || '').trim();
+        const showVel = shouldShowVelachen(node.type);
+        const velPrefix = showVel ? ('✦ ' + ((workspace.settings.velachenText || 'ולכן').trim() || 'ולכן') + ' | ') : '';
+
+        let headerLine = prefix + branch + velPrefix;
+        if (numTag) headerLine += '[' + numTag + '] ';
+        headerLine += '【' + typeLabel + '】';
+        if (sub) headerLine += ' ' + sub;
+        lines.push(headerLine);
+
+        if (workspace.settings.showSources && node.source) {
+          const srcRef = node.source.reference || node.source.title || node.source.bookId;
+          if (srcRef) lines.push(childPrefix + 'מקור: ' + srcRef);
+        }
+
+        const bodyText = (node.text || '').trim();
+        if (bodyText) {
+          bodyText.split(/\r?\n/).forEach(function (tLine) {
+            lines.push(childPrefix + tLine);
+          });
+        }
+
+        // אם יש חיבורים נוספים היוצאים מתיבה זו
+        const outgoing = extraLinks.filter(function (l) { return l.fromId === node.id; });
+        outgoing.forEach(function (l) {
+          const targetNode = Data.findNodeById(chart.nodes, l.toId);
+          if (targetNode) {
+            const tNum = getNodeDisplayNum(targetNode);
+            const tSub = (targetNode.subtitle || '').trim() || getNodeTitleLabel(targetNode);
+            lines.push(childPrefix + '↳ מחובר גם אל: ' + (tNum ? '[' + tNum + '] ' : '') + tSub);
+          }
+        });
+
+        lines.push('');
+
+        if (Array.isArray(node.children) && node.children.length > 0) {
+          walk(node.children, childPrefix);
+        }
+      });
+    }
+
+    if (!chart.nodes || chart.nodes.length === 0) {
+      lines.push('(התרשים ריק)');
+    } else {
+      walk(chart.nodes, '');
+    }
+
+    return lines.join('\r\n').trim() + '\r\n';
+  }
+
+  async function handleExportTextClick() {
+    closeAllOverlays();
+    const chart = getActiveChart();
+    const text = generateStructuredText(chart);
+    const safeName = (chart.title || 'מבנה_הסוגיא').replace(/[\s\\/:*?"<>|]+/g, '_');
+    const res = await Bridge.saveTextFile(safeName, text);
+    if (res && !res.cancelled) {
+      Bridge.notifySuccess('התרשים יוצא לקובץ טקסט מסודר (TXT)');
+    }
+  }
+
+  async function handleCopyTextClick() {
+    closeAllOverlays();
+    const chart = getActiveChart();
+    const text = generateStructuredText(chart);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        Bridge.notifySuccess('התרשים הועתק כטקסט מסודר ללוח!');
+        return;
+      }
+    } catch (_) {}
+    // Fallback עבור סביבות ללא clipboard API
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      Bridge.notifySuccess('התרשים הועתק כטקסט מסודר ללוח!');
+    } catch (_) {
+      Bridge.notifyError('לא ניתן להעתיק ללוח — נסה ייצוא לקובץ TXT');
+    }
+    document.body.removeChild(ta);
   }
 
   // --- ייצוא וייבוא JSON ---
@@ -2463,9 +2641,13 @@
     document.getElementById('closeSugyotBtn').addEventListener('click', closeAllOverlays);
     document.getElementById('overlayScrim').addEventListener('click', closeAllOverlays);
 
-    // פעולות בתוך לשונית ההגדרות (ייצוא PDF, הדפסה, טעינת דוגמה)
+    // פעולות בתוך לשונית ההגדרות (ייצוא PDF, הדפסה, טקסט מסודר, טעינת דוגמה)
     document.getElementById('settingsExportPdfBtn').addEventListener('click', handleExportPdfClick);
     document.getElementById('settingsPrintBtn').addEventListener('click', handlePrintClick);
+    const settingsExportTextBtn = document.getElementById('settingsExportTextBtn');
+    const settingsCopyTextBtn = document.getElementById('settingsCopyTextBtn');
+    if (settingsExportTextBtn) settingsExportTextBtn.addEventListener('click', handleExportTextClick);
+    if (settingsCopyTextBtn) settingsCopyTextBtn.addEventListener('click', handleCopyTextClick);
     document.getElementById('settingsLoadDemoBtn').addEventListener('click', loadDemoIntoCurrentChart);
 
     // הגדרות: שינוי טקסט "ולכן"
@@ -2575,6 +2757,20 @@
       e.stopPropagation();
     });
 
+    const menuExportText = document.getElementById('menuExportText');
+    const menuCopyText = document.getElementById('menuCopyText');
+    if (menuExportText) {
+      menuExportText.addEventListener('click', function () {
+        closeMoreMenu();
+        handleExportTextClick();
+      });
+    }
+    if (menuCopyText) {
+      menuCopyText.addEventListener('click', function () {
+        closeMoreMenu();
+        handleCopyTextClick();
+      });
+    }
     document.getElementById('menuExportJson').addEventListener('click', function () {
       closeMoreMenu();
       handleExportCurrentJson();

@@ -10,7 +10,7 @@
     inOtzaria: typeof window.Otzaria !== 'undefined',
     booted: false,
     pluginId: 'com.levgood.sugya-map',
-    pluginVersion: '1.3.0',
+    pluginVersion: '1.4.0',
     appVersion: '',
     platform: 'web',
     permissions: [],
@@ -616,6 +616,42 @@
     return { cancelled: false, name: a.download };
   }
 
+  async function saveTextFile(suggestedName, plainText) {
+    const contentWithBom = '\uFEFF' + String(plainText || '');
+    if (bridgeState.inOtzaria && hasPermission('fs.user_files.write')) {
+      try {
+        const tmpRes = await Otzaria.call('fs.writeTempFile', {
+          name: (suggestedName || 'sugya_outline') + '.txt',
+          content: contentWithBom
+        });
+        if (tmpRes && tmpRes.success && tmpRes.data && tmpRes.data.token) {
+          const commitRes = await Otzaria.call('fs.commitTempFile', {
+            token: tmpRes.data.token,
+            suggestedName: (suggestedName || 'sugya_outline') + '.txt',
+            extensions: ['txt'],
+            title: 'שמירת תרשים הסוגיה כטקסט מסודר'
+          });
+          if (commitRes && commitRes.success) {
+            return commitRes.data;
+          }
+        }
+      } catch (err) {
+        console.error('Native TXT save failed, falling back to blob download:', err);
+      }
+    }
+
+    const blob = new Blob([contentWithBom], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (suggestedName || 'sugya_outline') + '.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    return { cancelled: false, name: a.download };
+  }
+
   async function pickAndReadJsonFile(fallbackInputEl) {
     if (bridgeState.inOtzaria && hasPermission('fs.user_files.read')) {
       const pickRes = await Otzaria.call('fs.pickUserFile', {
@@ -724,6 +760,7 @@
     getOpenReaderBooks: getOpenReaderBooks,
     openOtzariaTab: openOtzariaTab,
     saveJsonFile: saveJsonFile,
+    saveTextFile: saveTextFile,
     pickAndReadJsonFile: pickAndReadJsonFile,
     createShortcut: createShortcut,
     showLocalToast: showLocalToast
