@@ -10,7 +10,7 @@
     inOtzaria: typeof window.Otzaria !== 'undefined',
     booted: false,
     pluginId: 'com.levgood.sugya-map',
-    pluginVersion: '1.2.0',
+    pluginVersion: '1.2.1',
     appVersion: '',
     platform: 'web',
     permissions: [],
