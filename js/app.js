@@ -23,6 +23,17 @@
   let currentZoom = DEFAULT_ZOOM;
   let activeFilterType = null;
 
+  // מצב חיפוש בתוך התיבות
+  let searchQuery = '';
+  let searchMatchIds = [];
+  let searchMatchIndex = -1;
+
+  // מצב חיבור חץ נוסף מתיבה לתיבה קיימת (מ-2 תיבות לתיבה אחת)
+  let connectFromId = null;
+
+  // שמירת זום לפני הדפסה/PDF
+  let savedZoomBeforePrint = null;
+
   // היסטוריית ביטול / ביצוע שוב לסוגיה הפעילה
   let undoStack = [];
   let redoStack = [];
@@ -103,7 +114,8 @@
     const chart = getActiveChart();
     undoStack.push({
       title: chart.title,
-      nodes: Data.deepClone(chart.nodes)
+      nodes: Data.deepClone(chart.nodes),
+      extraLinks: Data.deepClone(chart.extraLinks || [])
     });
     if (undoStack.length > MAX_HISTORY) {
       undoStack.shift();
@@ -124,11 +136,13 @@
     const chart = getActiveChart();
     redoStack.push({
       title: chart.title,
-      nodes: Data.deepClone(chart.nodes)
+      nodes: Data.deepClone(chart.nodes),
+      extraLinks: Data.deepClone(chart.extraLinks || [])
     });
     const prev = undoStack.pop();
     chart.title = prev.title;
     chart.nodes = prev.nodes;
+    chart.extraLinks = prev.extraLinks || [];
     chart.updatedAt = Date.now();
     textUndoSnapshotPending = true;
     updateHistoryButtons();
@@ -142,11 +156,13 @@
     const chart = getActiveChart();
     undoStack.push({
       title: chart.title,
-      nodes: Data.deepClone(chart.nodes)
+      nodes: Data.deepClone(chart.nodes),
+      extraLinks: Data.deepClone(chart.extraLinks || [])
     });
     const next = redoStack.pop();
     chart.title = next.title;
     chart.nodes = next.nodes;
+    chart.extraLinks = next.extraLinks || [];
     chart.updatedAt = Date.now();
     textUndoSnapshotPending = true;
     updateHistoryButtons();
@@ -377,6 +393,18 @@
     actions.className = 'card-actions no-print';
 
     // קישור מקור באוצריא (מוצג רק אם הופעל בהגדרות)
+    // חיבור חץ נוסף מתיבה זו אל תיבה קיימת (מ-2 תיבות לתיבה אחת)
+    const connectBtn = document.createElement('button');
+    connectBtn.type = 'button';
+    connectBtn.className = 'card-action-btn js-connect-node-btn';
+    connectBtn.title = 'חבר חץ מתיבה זו אל תיבה קיימת (מיזוג מ-2 תיבות לתיבה אחת)';
+    connectBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8 6v4a4 4 0 004 4h0a4 4 0 004-4V6"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 14v6m0 0l-3-3m3 3l3-3"/></svg>';
+    connectBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      startConnectMode(node.id);
+    });
+    actions.appendChild(connectBtn);
+
     if (workspace.settings.showSources) {
       const linkBtn = document.createElement('button');
       linkBtn.type = 'button';
@@ -461,6 +489,7 @@
       const chart = getActiveChart();
       pushUndoSnapshot();
       Data.deleteNodeById(chart.nodes, node.id);
+      pruneOrphanExtraLinks(chart);
       chart.updatedAt = Date.now();
       persistWorkspaceNow();
       renderAll();
@@ -551,6 +580,28 @@
     body.appendChild(textarea);
 
     card.appendChild(body);
+
+    // הדגשות חיפוש ומצב חיבור תיבות
+    if (searchQuery && searchMatchIds.indexOf(node.id) !== -1) {
+      card.classList.add('is-search-match');
+      if (searchMatchIds[searchMatchIndex] === node.id) {
+        card.classList.add('is-search-current');
+      }
+    }
+    if (connectFromId) {
+      if (connectFromId === node.id) {
+        card.classList.add('is-connect-source');
+      } else {
+        card.classList.add('is-connect-target');
+        card.addEventListener('click', function (e) {
+          if (!connectFromId || connectFromId === node.id) return;
+          e.preventDefault();
+          e.stopPropagation();
+          addExtraLink(connectFromId, node.id);
+        }, true);
+      }
+    }
+
     frame.appendChild(card);
 
     if (isLastRoot) {
@@ -734,6 +785,7 @@
 
     requestAnimationFrame(function () {
       alignMaskanaToBottom();
+      renderExtraLinks();
     });
 
     if (focusNodeId) {
@@ -1298,20 +1350,24 @@
     Bridge.notifySuccess('נטענה דוגמה: זה נהנה וזה לא חסר (בבא קמא כ׳)');
   }
 
-  // --- זום והתאמה למסך ---
+  // --- זום והתאמה למסך (באמצעות CSS zoom למניעת חיתוך בגלילה אופקית ב-RTL) ---
   function applyZoom() {
     const wrapper = document.getElementById('zoomWrapper');
     if (wrapper) {
-      wrapper.style.transform = 'scale(' + currentZoom + ')';
+      wrapper.style.transform = '';
+      wrapper.style.zoom = String(currentZoom);
     }
     const resetBtn = document.getElementById('zoomResetBtn');
     if (resetBtn) {
       resetBtn.textContent = Math.round(currentZoom * 100) + '%';
     }
+    requestAnimationFrame(function () {
+      renderExtraLinks();
+    });
   }
 
   function setZoom(val) {
-    currentZoom = Math.min(1.5, Math.max(0.4, Math.round(val * 100) / 100));
+    currentZoom = Math.min(1.5, Math.max(0.35, Math.round(val * 100) / 100));
     applyZoom();
   }
 
@@ -1333,11 +1389,222 @@
     const scaleW = availW / treeRect.width;
     const scaleH = availH / treeRect.height;
     const best = Math.min(1, scaleW, scaleH);
-    setZoom(Math.max(0.4, best));
+    setZoom(Math.max(0.35, best));
     viewport.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
   }
 
-  // --- ייצוא PDF והדפסה (קריאה ישירה מידית ממאזין הלחיצה לשמירת userActivation) ---
+  // --- חיבור מרובה (מ-2 תיבות לתיבה אחת) באמצעות חיצים נוספים ---
+  function pruneOrphanExtraLinks(chart) {
+    if (!chart || !Array.isArray(chart.extraLinks)) return;
+    chart.extraLinks = chart.extraLinks.filter(function (lnk) {
+      return Data.findNodeById(chart.nodes, lnk.fromId) && Data.findNodeById(chart.nodes, lnk.toId);
+    });
+  }
+
+  function startConnectMode(nodeId) {
+    const chart = getActiveChart();
+    const node = Data.findNodeById(chart.nodes, nodeId);
+    if (!node) return;
+    connectFromId = nodeId;
+    const meta = Data.getStepMeta(node.type);
+    const label = (node.subtitle && node.subtitle.trim()) || meta.label;
+    const banner = document.getElementById('connectModeBanner');
+    const txt = document.getElementById('connectModeText');
+    if (txt) txt.textContent = 'בחר את התיבה שאליה תרצה לחבר חץ מתוך "' + label + '"';
+    if (banner) banner.classList.remove('hidden');
+    renderTree();
+  }
+
+  function cancelConnectMode() {
+    if (!connectFromId) return;
+    connectFromId = null;
+    const banner = document.getElementById('connectModeBanner');
+    if (banner) banner.classList.add('hidden');
+    renderTree();
+  }
+
+  function addExtraLink(fromId, toId) {
+    if (!fromId || !toId || fromId === toId) {
+      cancelConnectMode();
+      return;
+    }
+    const chart = getActiveChart();
+    if (!Array.isArray(chart.extraLinks)) chart.extraLinks = [];
+    const exists = chart.extraLinks.some(function (l) {
+      return l.fromId === fromId && l.toId === toId;
+    });
+    connectFromId = null;
+    const banner = document.getElementById('connectModeBanner');
+    if (banner) banner.classList.add('hidden');
+    if (exists) {
+      Bridge.notifyMessage('כבר קיים חיבור בין שתי התיבות האלו');
+      renderTree();
+      return;
+    }
+    pushUndoSnapshot();
+    chart.extraLinks.push({ id: Data.generateId('lnk'), fromId: fromId, toId: toId });
+    chart.updatedAt = Date.now();
+    persistWorkspaceNow();
+    renderTree();
+    Bridge.notifySuccess('החיבור נוסף! (לחיצה על הקו מסירה אותו)');
+  }
+
+  function removeExtraLink(linkId) {
+    const chart = getActiveChart();
+    if (!Array.isArray(chart.extraLinks)) return;
+    pushUndoSnapshot();
+    chart.extraLinks = chart.extraLinks.filter(function (l) { return l.id !== linkId; });
+    chart.updatedAt = Date.now();
+    persistWorkspaceNow();
+    renderExtraLinks();
+    Bridge.notifyMessage('החיבור הוסר');
+  }
+
+  function renderExtraLinks() {
+    const svg = document.getElementById('mergeLinksSvg');
+    const wrapper = document.getElementById('zoomWrapper');
+    if (!svg || !wrapper) return;
+    svg.innerHTML = '';
+
+    const chart = getActiveChart();
+    const links = Array.isArray(chart.extraLinks) ? chart.extraLinks : [];
+    if (links.length === 0) return;
+
+    const wrapRect = wrapper.getBoundingClientRect();
+    const scale = parseFloat(wrapper.style.zoom) || 1;
+    const svgNS = 'http://www.w3.org/2000/svg';
+
+    links.forEach(function (lnk) {
+      const fromEl = wrapper.querySelector('[data-node-id="' + lnk.fromId + '"]');
+      const toEl = wrapper.querySelector('[data-node-id="' + lnk.toId + '"]');
+      if (!fromEl || !toEl) return;
+
+      const fr = fromEl.getBoundingClientRect();
+      const tr = toEl.getBoundingClientRect();
+      const x1 = (fr.left + fr.width / 2 - wrapRect.left) / scale;
+      const y1 = (fr.bottom - wrapRect.top) / scale;
+      const x2 = (tr.left + tr.width / 2 - wrapRect.left) / scale;
+      const y2 = (tr.top - wrapRect.top) / scale;
+
+      const dy = Math.max(36, Math.abs(y2 - y1) * 0.45);
+      const d = 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + (y1 + dy) + ', ' + x2 + ' ' + (y2 - dy) + ', ' + x2 + ' ' + (y2 - 6);
+
+      const g = document.createElementNS(svgNS, 'g');
+      g.setAttribute('class', 'merge-link-group');
+      const title = document.createElementNS(svgNS, 'title');
+      title.textContent = 'לחץ להסרת החיבור';
+      g.appendChild(title);
+
+      const hit = document.createElementNS(svgNS, 'path');
+      hit.setAttribute('class', 'merge-link-hit');
+      hit.setAttribute('d', d);
+
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('class', 'merge-link-path');
+      path.setAttribute('d', d);
+
+      const arrow = document.createElementNS(svgNS, 'polygon');
+      arrow.setAttribute('class', 'merge-link-arrow');
+      arrow.setAttribute('points', (x2 - 5) + ',' + (y2 - 8) + ' ' + (x2 + 5) + ',' + (y2 - 8) + ' ' + x2 + ',' + y2);
+
+      g.appendChild(hit);
+      g.appendChild(path);
+      g.appendChild(arrow);
+      g.addEventListener('click', function (e) {
+        e.stopPropagation();
+        removeExtraLink(lnk.id);
+      });
+      svg.appendChild(g);
+    });
+  }
+
+  // --- חיפוש בתוך הטקסטים שבתיבות ---
+  function collectMatchingNodeIds(nodes, q, out) {
+    if (!Array.isArray(nodes)) return;
+    nodes.forEach(function (n) {
+      const hay = ((n.subtitle || '') + ' ' + (n.text || '')).toLowerCase();
+      if (hay.indexOf(q) !== -1) out.push(n.id);
+      if (Array.isArray(n.children) && n.children.length > 0) {
+        collectMatchingNodeIds(n.children, q, out);
+      }
+    });
+  }
+
+  function expandAncestorsOf(nodes, targetId) {
+    if (!Array.isArray(nodes)) return false;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n.id === targetId) return true;
+      if (Array.isArray(n.children) && expandAncestorsOf(n.children, targetId)) {
+        n.collapsed = false;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function updateSearchUi() {
+    const countEl = document.getElementById('treeSearchCount');
+    const prevBtn = document.getElementById('treeSearchPrevBtn');
+    const nextBtn = document.getElementById('treeSearchNextBtn');
+    const clearBtn = document.getElementById('treeSearchClearBtn');
+    const hasQuery = searchQuery.length > 0;
+    if (clearBtn) clearBtn.classList.toggle('hidden', !hasQuery);
+    if (countEl) {
+      countEl.classList.toggle('hidden', !hasQuery);
+      countEl.textContent = searchMatchIds.length > 0
+        ? (searchMatchIndex + 1) + '/' + searchMatchIds.length
+        : '0';
+    }
+    const hasMulti = searchMatchIds.length > 1;
+    if (prevBtn) prevBtn.classList.toggle('hidden', !hasMulti);
+    if (nextBtn) nextBtn.classList.toggle('hidden', !hasMulti);
+  }
+
+  function focusActiveSearchMatch() {
+    if (searchMatchIndex < 0 || searchMatchIndex >= searchMatchIds.length) return;
+    const targetId = searchMatchIds[searchMatchIndex];
+    const chart = getActiveChart();
+    expandAncestorsOf(chart.nodes, targetId);
+    renderTree();
+    requestAnimationFrame(function () {
+      const card = document.querySelector('[data-node-id="' + targetId + '"]');
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      }
+    });
+  }
+
+  function runTreeSearch(rawQuery) {
+    searchQuery = String(rawQuery || '').trim().toLowerCase();
+    searchMatchIds = [];
+    searchMatchIndex = -1;
+    if (searchQuery) {
+      collectMatchingNodeIds(getActiveChart().nodes, searchQuery, searchMatchIds);
+      if (searchMatchIds.length > 0) searchMatchIndex = 0;
+    }
+    updateSearchUi();
+    if (searchMatchIndex >= 0) {
+      focusActiveSearchMatch();
+    } else {
+      renderTree();
+    }
+  }
+
+  function navigateTreeSearch(delta) {
+    if (searchMatchIds.length === 0) return;
+    searchMatchIndex = (searchMatchIndex + delta + searchMatchIds.length) % searchMatchIds.length;
+    updateSearchUi();
+    focusActiveSearchMatch();
+  }
+
+  function clearTreeSearch() {
+    const inp = document.getElementById('treeSearchInput');
+    if (inp) inp.value = '';
+    runTreeSearch('');
+  }
+
+  // --- ייצוא PDF והדפסה עם התאמה אוטומטית מלאה לעמוד ---
   function resolvePrintOrientation() {
     const pref = workspace.settings.pdfOrientation || 'auto';
     if (pref === 'landscape' || pref === 'portrait') return pref;
@@ -1350,13 +1617,50 @@
     return 'landscape';
   }
 
+  function prepareForPrint(orientation) {
+    const wrapper = document.getElementById('zoomWrapper');
+    const treeRoot = document.getElementById('treeRoot');
+    if (!wrapper || !treeRoot) return;
+    if (savedZoomBeforePrint === null) {
+      savedZoomBeforePrint = currentZoom;
+    }
+
+    const orient = orientation || resolvePrintOrientation();
+    let styleEl = document.getElementById('printPageStyle');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'printPageStyle';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = '@page { size: A4 ' + orient + '; margin: 10mm; }';
+
+    wrapper.style.zoom = '1';
+    const treeW = Math.max(1, treeRoot.scrollWidth);
+    const treeH = Math.max(1, treeRoot.scrollHeight);
+    const pageW = orient === 'landscape' ? 1040 : 720;
+    const pageH = orient === 'landscape' ? 680 : 1000;
+    const fitScale = Math.min(1, pageW / treeW, pageH / treeH);
+    wrapper.style.zoom = String(Math.max(0.22, Math.round(fitScale * 100) / 100));
+    renderExtraLinks();
+  }
+
+  function restoreAfterPrint() {
+    if (savedZoomBeforePrint !== null) {
+      currentZoom = savedZoomBeforePrint;
+      savedZoomBeforePrint = null;
+      applyZoom();
+    }
+  }
+
   function handleExportPdfClick() {
     closeAllOverlays();
     const chart = getActiveChart();
     renderHeaderMeta();
     const orientation = resolvePrintOrientation();
+    prepareForPrint(orientation);
     const safeName = (chart.title || 'מבנה_הסוגיא').replace(/[\\/:*?"<>|]+/g, '_');
     Bridge.exportPdf(safeName, orientation).then(function (res) {
+      restoreAfterPrint();
       if (res && res.saved && !res.fallback) {
         Bridge.notifySuccess('התרשים יוצא ל-PDF: ' + (res.name || safeName + '.pdf'));
       } else if (res && res.error) {
@@ -1370,7 +1674,9 @@
     const chart = getActiveChart();
     renderHeaderMeta();
     const orientation = resolvePrintOrientation();
+    prepareForPrint(orientation);
     Bridge.printChart(chart.title || 'מבנה הסוגיא', orientation);
+    setTimeout(restoreAfterPrint, 600);
   }
 
   // --- ייצוא וייבוא JSON ---
@@ -1826,7 +2132,44 @@
     });
     window.addEventListener('resize', function () {
       if (tourState.active) positionTourStep();
+      renderExtraLinks();
     });
+
+    window.addEventListener('beforeprint', function () {
+      prepareForPrint();
+    });
+    window.addEventListener('afterprint', function () {
+      restoreAfterPrint();
+    });
+
+    // חיפוש בתוך הטקסטים שבתיבות
+    const searchInput = document.getElementById('treeSearchInput');
+    if (searchInput) {
+      searchInput.addEventListener('input', function (e) {
+        runTreeSearch(e.target.value);
+      });
+      searchInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          navigateTreeSearch(e.shiftKey ? -1 : 1);
+        } else if (e.key === 'Escape') {
+          clearTreeSearch();
+          searchInput.blur();
+        }
+      });
+    }
+    const searchPrevBtn = document.getElementById('treeSearchPrevBtn');
+    const searchNextBtn = document.getElementById('treeSearchNextBtn');
+    const searchClearBtn = document.getElementById('treeSearchClearBtn');
+    if (searchPrevBtn) searchPrevBtn.addEventListener('click', function () { navigateTreeSearch(-1); });
+    if (searchNextBtn) searchNextBtn.addEventListener('click', function () { navigateTreeSearch(1); });
+    if (searchClearBtn) searchClearBtn.addEventListener('click', clearTreeSearch);
+
+    // ביטול מצב חיבור תיבות
+    const cancelConnectBtn = document.getElementById('cancelConnectBtn');
+    if (cancelConnectBtn) {
+      cancelConnectBtn.addEventListener('click', cancelConnectMode);
+    }
 
     // פתיחת/סגירת פאנל הגדרות ופאנל הסוגיות
     document.getElementById('openSettingsBtn').addEventListener('click', openSettingsPanel);
@@ -2047,6 +2390,10 @@
       const pickerOpen = document.getElementById('stepPickerModal').classList.contains('open');
 
       if (e.key === 'Escape') {
+        if (connectFromId) {
+          cancelConnectMode();
+          return;
+        }
         const hadModal =
           pickerOpen ||
           document.getElementById('sourceModal').classList.contains('open') ||
@@ -2074,6 +2421,16 @@
 
       const activeTag = document.activeElement && document.activeElement.tagName;
       const isEditingText = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        const searchInp = document.getElementById('treeSearchInput');
+        if (searchInp) {
+          e.preventDefault();
+          searchInp.focus();
+          searchInp.select();
+        }
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && !isEditingText) {
         if (e.key.toLowerCase() === 'z' && !e.shiftKey) {

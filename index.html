@@ -157,6 +157,23 @@
       <div id="legendBar" class="legend-bar" aria-label="מקרא ששת השלבים"></div>
 
       <div class="subbar-actions">
+        <div id="treeSearchWrap" class="tree-search-wrap">
+          <svg class="tree-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/>
+          </svg>
+          <input id="treeSearchInput" class="tree-search-input" type="text" placeholder="חיפוש בתיבות... (Ctrl+F)" aria-label="חיפוש בתוך הטקסטים שבתיבות">
+          <span id="treeSearchCount" class="tree-search-count hidden"></span>
+          <button id="treeSearchPrevBtn" class="tree-search-nav hidden" type="button" title="תוצאה קודמת" aria-label="תוצאה קודמת">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M18 15l-6-6-6 6"/></svg>
+          </button>
+          <button id="treeSearchNextBtn" class="tree-search-nav hidden" type="button" title="תוצאה הבאה" aria-label="תוצאה הבאה">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <button id="treeSearchClearBtn" class="tree-search-nav hidden" type="button" title="נקה חיפוש" aria-label="נקה חיפוש">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+
         <button id="clearChartBtn" class="subbar-link-btn danger" type="button" title="נקה את כל השלבים בסוגיה הנוכחית">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m1 0l-1 14a2 2 0 01-2 2H9a2 2 0 01-2-2L6 6"/></svg>
           <span>נקה</span>
@@ -167,12 +184,17 @@
     <!-- אזור עבודה מפוצל: קנבס התרשים + חלונית צד מובנית לקריאת מקורות -->
     <div class="workspace-split">
       <main id="canvasViewport" class="canvas-viewport show-dots">
+        <div id="connectModeBanner" class="connect-mode-banner hidden no-print" role="status">
+          <span id="connectModeText">בחר את התיבה שאליה תרצה לחבר חץ נוסף</span>
+          <button id="cancelConnectBtn" class="connect-cancel-btn" type="button">ביטול (Esc)</button>
+        </div>
         <div id="canvasStage" class="canvas-stage">
           <div class="print-header">
             <div id="printTitle" class="print-title"></div>
             <div class="print-subtitle">תרשים מבנה הסוגיא — אוצריא</div>
           </div>
           <div id="zoomWrapper" class="zoom-wrapper">
+            <svg id="mergeLinksSvg" class="merge-links-svg" aria-hidden="true"></svg>
             <div id="treeRoot" class="tree-root"></div>
           </div>
         </div>

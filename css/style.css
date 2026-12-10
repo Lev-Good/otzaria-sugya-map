@@ -716,20 +716,195 @@ button, input, textarea, select {
 }
 
 .canvas-stage {
+  width: max-content;
   min-width: 100%;
   min-height: 100%;
-  padding: 26px 32px 96px 32px;
+  padding: 26px 40px 96px 40px;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
 .zoom-wrapper {
-  transform-origin: top center;
-  transition: transform 0.12s ease-out;
+  position: relative;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
+}
+
+/* שכבת חיצים נוספים לחיבור מרובה (מ-2 תיבות לתיבה אחת) */
+.merge-links-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.merge-link-group {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.merge-link-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.merge-link-path {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 2.2;
+  stroke-dasharray: 6 4;
+  transition: stroke 0.15s, stroke-width 0.15s;
+}
+
+.merge-link-arrow {
+  fill: var(--color-primary);
+  transition: fill 0.15s;
+}
+
+.merge-link-group:hover .merge-link-path {
+  stroke: var(--color-error);
+  stroke-width: 3;
+}
+
+.merge-link-group:hover .merge-link-arrow {
+  fill: var(--color-error);
+}
+
+/* סרגל מצב חיבור תיבות */
+.connect-mode-banner {
+  position: sticky;
+  top: 10px;
+  right: 0;
+  left: 0;
+  z-index: 25;
+  width: fit-content;
+  margin: 0 auto 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-dialog);
+}
+
+.connect-cancel-btn {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-on-primary);
+  background: transparent;
+  color: var(--color-on-primary);
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.connect-cancel-btn:hover {
+  background: var(--color-on-primary);
+  color: var(--color-primary);
+}
+
+/* חיפוש בתוך הטקסטים שבתיבות */
+.tree-search-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--color-outline-variant);
+  background: var(--surface-card);
+  transition: border-color 0.15s;
+}
+
+.tree-search-wrap:focus-within {
+  border-color: var(--color-primary);
+}
+
+.tree-search-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--color-on-surface-variant);
+  flex-shrink: 0;
+}
+
+.tree-search-input {
+  width: 150px;
+  border: none;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 0.80rem;
+  color: var(--color-on-surface);
+  outline: none;
+}
+
+.tree-search-count {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  white-space: nowrap;
+  padding: 0 3px;
+}
+
+.tree-search-nav {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.tree-search-nav:hover {
+  background: var(--color-surface-container);
+  color: var(--color-on-surface);
+}
+
+.tree-search-nav svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* הדגשת תוצאות חיפוש ומצב חיבור על כרטיסים */
+.step-card.is-search-match {
+  outline: 2.5px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.step-card.is-search-current {
+  outline: 3.5px solid var(--color-primary);
+  outline-offset: 3px;
+  box-shadow: var(--shadow-dialog);
+}
+
+.step-card.is-connect-source {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.step-card.is-connect-target {
+  cursor: pointer;
+  outline: 2px dashed var(--color-primary);
+  outline-offset: 2px;
+}
+
+.step-card.is-connect-target:hover {
+  outline-style: solid;
+  transform: translateY(-2px);
 }
 
 .tree-root {
@@ -2476,7 +2651,10 @@ body.palette-otzaria .step-card {
   }
 
   .canvas-stage {
-    padding: 12px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    padding: 8px !important;
+    align-items: center !important;
   }
 
   .zoom-wrapper {
