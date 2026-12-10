@@ -55,6 +55,15 @@
     }
   ];
 
+  const CUSTOM_STEP_META = {
+    id: 'custom',
+    num: 0,
+    label: 'כותרת חופשית',
+    placeholder: 'כתוב כאן את תוכן התיבה...',
+    subtitlePlaceholder: 'כותרת משנה / מקור (אופציונלי)',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path stroke-linecap="round" stroke-linejoin="round" d="M18.5 2.5a2.121 2.121 0 113 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>'
+  };
+
   const DEFAULT_SETTINGS = {
     velachenMode: 'none',       // 'none' | 'all' | 'single'
     velachenSingleType: 'maskana',
@@ -64,10 +73,12 @@
     cardWidth: 'normal',        // 'compact' | 'normal' | 'wide'
     contentFont: 'ui',          // 'ui' | 'book'
     showDots: true,
+    showNodeNumbers: false,
     showSources: false,
     openInSidePane: true,
     pdfOrientation: 'auto',     // 'auto' | 'landscape' | 'portrait'
     readerFontSize: 19,
+    recentCustomLabels: [],
     tourCompleted: false
   };
 
@@ -76,7 +87,25 @@
   }
 
   function getStepMeta(typeId) {
+    if (typeId === 'custom') return CUSTOM_STEP_META;
     return STEP_TYPES.find(function (t) { return t.id === typeId; }) || STEP_TYPES[0];
+  }
+
+  function buildNodeNumberMap(nodes) {
+    const map = {};
+    let counter = 0;
+    function walk(list) {
+      if (!Array.isArray(list)) return;
+      list.forEach(function (n) {
+        counter += 1;
+        map[n.id] = counter;
+        if (Array.isArray(n.children) && n.children.length > 0) {
+          walk(n.children);
+        }
+      });
+    }
+    walk(nodes);
+    return map;
   }
 
   function deepClone(obj) {
@@ -324,6 +353,7 @@
     countDescendants: countDescendants,
     countAllNodes: countAllNodes,
     countByType: countByType,
+    buildNodeNumberMap: buildNodeNumberMap,
     createBlankSugya: createBlankSugya,
     createDemoSugya: createDemoSugya
   };

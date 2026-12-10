@@ -43,6 +43,8 @@
 
   // מצבי מודאלים
   let pickerState = { mode: 'add', parentId: null, nodeId: null };
+  let customPickerColorType = 'custom';
+  let currentNodeNumbers = {};
   let sourceModalNodeId = null;
   let sourceSearchTimer = null;
   let saveDebounceTimer = null;
@@ -377,17 +379,28 @@
     const header = document.createElement('div');
     header.className = 'card-header';
 
+    if (workspace.settings.showNodeNumbers && currentNodeNumbers[node.id]) {
+      const numBadge = document.createElement('span');
+      numBadge.className = 'node-number-badge';
+      numBadge.title = 'מספר תיבה ' + currentNodeNumbers[node.id];
+      numBadge.textContent = String(currentNodeNumbers[node.id]);
+      header.appendChild(numBadge);
+    }
+
+    const customLbl = (node.customLabel || '').trim();
+    const badgeText = customLbl ? customLbl : (meta.num ? (meta.num + '. ' + meta.label) : meta.label);
+
     const badgeBtn = document.createElement('button');
     badgeBtn.type = 'button';
     badgeBtn.className = 'step-badge-btn';
-    badgeBtn.title = 'לחץ כדי להחליף את סוג השלב';
-    badgeBtn.innerHTML = meta.icon + '<span>' + meta.num + '. ' + escapeHtml(meta.label) + '</span>';
+    badgeBtn.title = 'לחץ כדי להחליף סוג שלב או כותרת חופשית';
+    badgeBtn.innerHTML = meta.icon + '<span>' + escapeHtml(badgeText) + '</span>';
     badgeBtn.addEventListener('click', function () {
       openStepPicker({
         mode: 'change',
         nodeId: node.id,
-        title: 'החלפת סוג שלב',
-        subtitle: 'בחר סוג שלב חדש עבור חלונית זו (התוכן והענפים נשמרים)'
+        title: 'החלפת סוג שלב / כותרת',
+        subtitle: 'בחר אחד מ-6 השלבים או כתוב כותרת חופשית משלך'
       });
     });
 
@@ -780,6 +793,8 @@
       return;
     }
 
+    currentNodeNumbers = Data.buildNodeNumberMap(chart.nodes);
+
     chart.nodes.forEach(function (rootNode, idx) {
       const isLastRoot = (idx === chart.nodes.length - 1);
       rootEl.appendChild(createNodeElement(rootNode, chart.nodes, idx, isLastRoot, true));
@@ -869,31 +884,115 @@
           '<div class="step-option-hint">' + (pickerState.mode === 'change' ? 'החלף לסוג זה' : 'מקש ' + step.num + ' · לחץ להוספה') + '</div>' +
         '</div>';
       btn.addEventListener('click', function () {
-        selectStepTypeFromPicker(step.id);
+        selectStepTypeFromPicker(step.id, '');
       });
       grid.appendChild(btn);
     });
 
+    // אזור כותרת חופשית + בחירת צבע + כותרות אחרונות
+    const customInput = document.getElementById('customStepLabelInput');
+    const customSubmit = document.getElementById('customStepSubmitBtn');
+    const existingNode = (pickerState.mode === 'change' && pickerState.nodeId)
+      ? Data.findNodeById(getActiveChart().nodes, pickerState.nodeId)
+      : null;
+
+    customPickerColorType = existingNode ? (existingNode.type || 'custom') : 'custom';
+    if (customInput) {
+      customInput.value = existingNode ? (existingNode.customLabel || '') : '';
+    }
+    if (customSubmit) {
+      customSubmit.textContent = pickerState.mode === 'change' ? 'שנה לכותרת זו' : 'הוסף עם כותרת זו';
+    }
+
+    renderCustomColorSwatches();
+    renderRecentCustomLabels();
+
     document.getElementById('stepPickerModal').classList.add('open');
+  }
+
+  function renderCustomColorSwatches() {
+    const wrap = document.getElementById('customStepColors');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    const colorOptions = [{ id: 'custom', label: 'טורקיז (מותאם)' }].concat(
+      Data.STEP_TYPES.map(function (s) { return { id: s.id, label: s.label }; })
+    );
+    colorOptions.forEach(function (opt) {
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = 'custom-color-swatch step-type-' + opt.id + (customPickerColorType === opt.id ? ' selected' : '');
+      sw.title = opt.label;
+      sw.setAttribute('aria-label', opt.label);
+      sw.addEventListener('click', function () {
+        customPickerColorType = opt.id;
+        renderCustomColorSwatches();
+      });
+      wrap.appendChild(sw);
+    });
+  }
+
+  function renderRecentCustomLabels() {
+    const wrap = document.getElementById('customRecentWrap');
+    if (!wrap) return;
+    const recent = Array.isArray(workspace.settings.recentCustomLabels) ? workspace.settings.recentCustomLabels : [];
+    wrap.innerHTML = '';
+    if (recent.length === 0) {
+      wrap.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    recent.forEach(function (lbl) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'custom-recent-chip';
+      chip.textContent = lbl;
+      chip.title = 'בחר כותרת "' + lbl + '"';
+      chip.addEventListener('click', function () {
+        selectStepTypeFromPicker(customPickerColorType || 'custom', lbl);
+      });
+      wrap.appendChild(chip);
+    });
+  }
+
+  function submitCustomStepFromPicker() {
+    const input = document.getElementById('customStepLabelInput');
+    const lbl = input ? input.value.trim() : '';
+    if (!lbl) {
+      Bridge.notifyMessage('הזן כותרת חופשית לתיבה (למשל: קושיא, דעת הרשב״א)');
+      if (input) input.focus();
+      return;
+    }
+    const recent = Array.isArray(workspace.settings.recentCustomLabels)
+      ? workspace.settings.recentCustomLabels.filter(function (x) { return x !== lbl; })
+      : [];
+    recent.unshift(lbl);
+    workspace.settings.recentCustomLabels = recent.slice(0, 8);
+    selectStepTypeFromPicker(customPickerColorType || 'custom', lbl);
   }
 
   function closeStepPicker() {
     document.getElementById('stepPickerModal').classList.remove('open');
   }
 
-  function selectStepTypeFromPicker(typeId) {
+  function selectStepTypeFromPicker(typeId, customLabel) {
     const chart = getActiveChart();
     const meta = Data.getStepMeta(typeId);
+    const cleanCustom = String(customLabel || '').trim();
 
     if (pickerState.mode === 'change' && pickerState.nodeId) {
       const target = Data.findNodeById(chart.nodes, pickerState.nodeId);
-      if (target && target.type !== typeId) {
+      if (target && (target.type !== typeId || (target.customLabel || '') !== cleanCustom)) {
         pushUndoSnapshot();
         target.type = typeId;
+        if (cleanCustom) {
+          target.customLabel = cleanCustom;
+        } else {
+          delete target.customLabel;
+        }
         chart.updatedAt = Date.now();
         persistWorkspaceNow();
         renderAll();
-        Bridge.notifyMessage('סוג השלב שונה ל: ' + meta.label);
+        Bridge.notifyMessage('כותרת התיבה שונתה ל: ' + (cleanCustom || meta.label));
       }
       closeStepPicker();
       return;
@@ -907,6 +1006,9 @@
       collapsed: false,
       children: []
     };
+    if (cleanCustom) {
+      newNode.customLabel = cleanCustom;
+    }
 
     pushUndoSnapshot();
     if (!pickerState.parentId) {
@@ -1070,6 +1172,7 @@
     );
 
     syncSwitch('switchShowDots', s.showDots !== false);
+    syncSwitch('switchShowNodeNumbers', !!s.showNodeNumbers);
     syncSwitch('switchShowSources', !!s.showSources);
     syncSwitch('switchSidePane', s.openInSidePane !== false);
     const sidePaneRow = document.getElementById('sidePaneSettingRow');
@@ -1678,9 +1781,13 @@
   // --- חיפוש בתוך הטקסטים שבתיבות ---
   function collectMatchingNodeIds(nodes, q, out) {
     if (!Array.isArray(nodes)) return;
+    const cleanNum = q.replace(/^#/, '');
     nodes.forEach(function (n) {
-      const hay = ((n.subtitle || '') + ' ' + (n.text || '')).toLowerCase();
-      if (hay.indexOf(q) !== -1) out.push(n.id);
+      const numStr = currentNodeNumbers[n.id] ? String(currentNodeNumbers[n.id]) : '';
+      const hay = ((n.customLabel || '') + ' ' + (n.subtitle || '') + ' ' + (n.text || '')).toLowerCase();
+      if (hay.indexOf(q) !== -1 || (numStr && cleanNum && numStr === cleanNum)) {
+        out.push(n.id);
+      }
       if (Array.isArray(n.children) && n.children.length > 0) {
         collectMatchingNodeIds(n.children, q, out);
       }
@@ -2377,6 +2484,16 @@
       persistWorkspaceNow();
     });
 
+    const switchShowNums = document.getElementById('switchShowNodeNumbers');
+    if (switchShowNums) {
+      switchShowNums.addEventListener('click', function () {
+        workspace.settings.showNodeNumbers = !workspace.settings.showNodeNumbers;
+        syncSwitch('switchShowNodeNumbers', workspace.settings.showNodeNumbers);
+        persistWorkspaceNow();
+        renderTree();
+      });
+    }
+
     document.getElementById('switchShowSources').addEventListener('click', function () {
       workspace.settings.showSources = !workspace.settings.showSources;
       syncSwitch('switchShowSources', workspace.settings.showSources);
@@ -2499,11 +2616,24 @@
       reader.readAsText(file);
     });
 
-    // מודאל בחירת שלב
+    // מודאל בחירת שלב + כותרת חופשית
     document.getElementById('closePickerBtn').addEventListener('click', closeStepPicker);
     document.getElementById('stepPickerModal').addEventListener('click', function (e) {
       if (e.target.id === 'stepPickerModal') closeStepPicker();
     });
+    const customStepSubmitBtn = document.getElementById('customStepSubmitBtn');
+    if (customStepSubmitBtn) {
+      customStepSubmitBtn.addEventListener('click', submitCustomStepFromPicker);
+    }
+    const customStepLabelInput = document.getElementById('customStepLabelInput');
+    if (customStepLabelInput) {
+      customStepLabelInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitCustomStepFromPicker();
+        }
+      });
+    }
 
     // מודאל קישור מקור
     document.getElementById('closeSourceModalBtn').addEventListener('click', closeSourceModal);
@@ -2588,11 +2718,12 @@
         return;
       }
 
-      if (pickerOpen && e.key >= '1' && e.key <= '6' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const activeTagNow = document.activeElement && document.activeElement.tagName;
+      if (pickerOpen && activeTagNow !== 'INPUT' && activeTagNow !== 'TEXTAREA' && e.key >= '1' && e.key <= '6' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const idx = parseInt(e.key, 10) - 1;
         if (Data.STEP_TYPES[idx]) {
           e.preventDefault();
-          selectStepTypeFromPicker(Data.STEP_TYPES[idx].id);
+          selectStepTypeFromPicker(Data.STEP_TYPES[idx].id, '');
         }
         return;
       }

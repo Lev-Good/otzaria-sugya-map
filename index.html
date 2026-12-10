@@ -345,6 +345,14 @@
             </div>
             <button id="switchShowDots" class="switch on" type="button" role="switch" aria-checked="true" aria-label="רקע נקודות בלוח"></button>
           </div>
+
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-title">מספור תיבות אוטומטי (1, 2, 3...)</div>
+              <div class="settings-row-subtitle">מוסיף מספר לכל תיבה לבניית מפתחות נושאים וחיפוש לפי מספר</div>
+            </div>
+            <button id="switchShowNodeNumbers" class="switch" type="button" role="switch" aria-checked="false" aria-label="מספור תיבות אוטומטי"></button>
+          </div>
         </div>
       </section>
 
@@ -451,6 +459,20 @@
       </div>
       <div class="modal-body">
         <div id="stepOptionsGrid" class="step-options-grid"></div>
+
+        <div class="custom-step-box">
+          <div class="custom-step-title">או: ניסוח חופשי של כותרת התיבה</div>
+          <div class="custom-step-row">
+            <input id="customStepLabelInput" class="input-field" type="text" placeholder="למשל: קושיא, דעת הרשב״א, דרך א׳..." aria-label="כותרת חופשית לתיבה">
+            <button id="customStepSubmitBtn" class="btn-primary" type="button">הוסף עם כותרת זו</button>
+          </div>
+          <div class="custom-step-meta-row">
+            <span class="custom-step-color-label">צבע תיבה:</span>
+            <div id="customStepColors" class="custom-color-swatches" role="radiogroup" aria-label="בחר צבע לתיבה המותאמת"></div>
+          </div>
+          <div id="customRecentWrap" class="custom-recent-chips hidden"></div>
+        </div>
+
         <div class="picker-kbd-hint">טיפ: ניתן גם ללחוץ על מקשי הספרות 1 עד 6 במקלדת לבחירה מהירה</div>
       </div>
     </div>
