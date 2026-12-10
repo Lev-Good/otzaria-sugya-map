@@ -620,19 +620,27 @@
     const contentWithBom = '\uFEFF' + String(plainText || '');
     if (bridgeState.inOtzaria && hasPermission('fs.user_files.write')) {
       try {
-        const tmpRes = await Otzaria.call('fs.writeTempFile', {
-          name: (suggestedName || 'sugya_outline') + '.txt',
-          content: contentWithBom
+        const blob = new Blob([contentWithBom], { type: 'text/plain;charset=utf-8' });
+        const beginRes = await Otzaria.call('fs.beginBinaryWrite', {
+          purpose: 'user-file',
+          expectedSize: blob.size
         });
-        if (tmpRes && tmpRes.success && tmpRes.data && tmpRes.data.token) {
-          const commitRes = await Otzaria.call('fs.commitTempFile', {
-            token: tmpRes.data.token,
-            suggestedName: (suggestedName || 'sugya_outline') + '.txt',
-            extensions: ['txt'],
-            title: 'שמירת תרשים הסוגיה כטקסט מסודר'
+        if (beginRes && beginRes.success && beginRes.data) {
+          const putResp = await fetch(beginRes.data.uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: blob
           });
-          if (commitRes && commitRes.success) {
-            return commitRes.data;
+          if (putResp.ok) {
+            const commitRes = await Otzaria.call('fs.commitUserFileWrite', {
+              writeToken: beginRes.data.writeToken,
+              suggestedName: suggestedName || 'sugya_outline',
+              extension: 'txt',
+              title: 'שמירת תרשים הסוגיה כטקסט מסודר'
+            });
+            if (commitRes && commitRes.success) {
+              return commitRes.data;
+            }
           }
         }
       } catch (err) {
